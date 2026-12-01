@@ -12,7 +12,7 @@ permissions:
 jobs:
     build-and-test:
         name: Build and Test
-        runs-on: ubuntu-lastest
+        runs-on: ubuntu-latest
 
         steps:
             - name: Checkout repsitory
