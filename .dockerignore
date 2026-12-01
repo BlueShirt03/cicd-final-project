@@ -1,0 +1,33 @@
+# Virtual environments
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Testing and coverage
+tests/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment variables
+.env
+.env.*
+
+# Git and GitHub
+.git/
+.github/
+.gitignore
+
+# IDE and operating system files
+.vscode/
+.idea/
+.DS_Store
+
+# Terraform infrastructure
+infrastructure/
+
+# Documentation
+*.md
