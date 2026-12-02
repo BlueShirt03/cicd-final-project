@@ -9,13 +9,17 @@ on:
 permissions:
     contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
     build-and-test:
         name: Build and Test
         runs-on: ubuntu-latest
 
         steps:
-            - name: Checkout repsitory
+            - name: Checkout repository
               uses: actions/checkout@v4
 
             - name: Set up Python
@@ -37,11 +41,13 @@ jobs:
                     --cov-fail-under=90 \
                     -v
 
-    
     docker-build:
         name: Build Docker Image
         needs: build-and-test
         runs-on: ubuntu-latest
+
+        outputs:
+          image_digest: ${{ steps.image-digest.outputs.digest }}
 
         permissions:
             contents: read
@@ -67,5 +73,119 @@ jobs:
               uses: docker/build-push-action@v6
               with:
                 context: .
+                platforms: linux/amd64
                 push: ${{github.event_name == 'push' && github.ref == 'refs/heads/main'}}
                 tags: ghcr.io/blueshirt03/cicd-final-project:${{ github.sha }}
+
+            - name: Extract AMD64 manifest digest
+              id: image-digest
+              if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+              run: |
+                IMAGE="ghcr.io/blueshirt03/cicd-final-project:${{ github.sha }}"
+
+                DIGEST=$(docker buildx imagetools inspect "$IMAGE" --raw | \
+                  jq -er '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest')
+
+                echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+                echo "AMD64 manifest digest: $DIGEST"
+
+    deploy-staging:
+      name: Deploy to Staging
+      needs: docker-build
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      runs-on: ubuntu-latest
+
+      concurrency:
+        group: staging-deployment
+        cancel-in-progress: false
+
+      environment:
+        name: staging
+        url: ${{ vars.STAGING_URL }}
+
+      env:
+        RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+        RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+        IMAGE_DIGEST: ${{ needs.docker-build.outputs.image_digest }}
+        COMMIT_SHA: ${{ github.sha }}
+        IMAGE_URL: ghcr.io/blueshirt03/cicd-final-project
+
+      steps:
+        - name: Verify deployment configuration
+          run: |
+            test -n "$RENDER_API_KEY"
+            test -n "$RENDER_SERVICE_ID"
+            test -n "$IMAGE_DIGEST"
+        
+        - name: Update staging commit SHA 
+          run: |
+            curl --fail --silent --show-error \
+              --request PUT \
+              --url "https://api.render.com/v1/services/$RENDER_SERVICE_ID/env-vars/COMMIT_SHA" \
+              --header "Authorization: Bearer $RENDER_API_KEY" \
+              --header "Content-Type: application/json" \
+              --data "$(jq -n --arg value "$COMMIT_SHA" '{value: $value}')" \
+              --output /dev/null
+
+            echo "Staging commit SHA updated: $COMMIT_SHA"
+
+        - name: Trigger Render deployment
+          id: render-deploy
+          run: |
+            IMAGE_REF="$IMAGE_URL@$IMAGE_DIGEST"
+
+            RESPONSE=$(curl --fail --silent --show-error \
+              --request POST \
+              --url "https://api.render.com/v1/services/$RENDER_SERVICE_ID/deploys" \
+              --header "Authorization: Bearer $RENDER_API_KEY" \
+              --header "Content-Type: application/json" \
+              --data "$(jq -n --arg image "$IMAGE_REF" '{imageUrl: $image}')")
+
+            DEPLOY_ID=$(echo "$RESPONSE" | jq -er '.id')
+
+            echo "deploy_id=$DEPLOY_ID" >> "$GITHUB_OUTPUT"
+            echo "Deployment triggered: $DEPLOY_ID"
+            echo "Deploying image: $IMAGE_REF"
+
+        - name: Wait for staging deployment
+          timeout-minutes: 12
+          env:
+            DEPLOY_ID: ${{ steps.render-deploy.outputs.deploy_id }}
+          run: |
+
+            test -n "$DEPLOY_ID"
+
+            for attempt in $(seq 1 40); do
+              RESPONSE=$(curl --fail --silent --show-error \
+                --connect-timeout 10 \
+                --max-time 20 \
+                --request GET \
+                --url "https://api.render.com/v1/services/$RENDER_SERVICE_ID/deploys/$DEPLOY_ID" \
+                --header "Authorization: Bearer $RENDER_API_KEY" \
+                --header "Accept: application/json")
+
+              STATUS=$(echo "$RESPONSE" | jq -er '.status')
+
+              echo "Attempt $attempt/40 - Deployment status: $STATUS"
+
+              case "$STATUS" in
+                live)
+                  echo "Staging deployment successful."
+                  exit 0
+                  ;;
+
+                build_failed|update_failed|pre_deploy_failed|canceled|deactivated)
+                  echo "Deployment failed with status: $STATUS"
+                  exit 1
+                  ;;
+
+                *)
+                  echo "Deployment is still in progress."
+                  ;;
+              esac
+
+              sleep 15
+            done
+
+            echo "Timed out waiting for staging deployment."
+            exit 1
