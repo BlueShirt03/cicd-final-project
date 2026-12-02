@@ -1,0 +1,4 @@
+image_url    = "ghcr.io/blueshirt03/cicd-final-project"
+image_tag    = "REPLACE_WITH_COMMIT_SHA"
+service_plan = "free"
+app_version  = "1.0.0"
