@@ -13,6 +13,10 @@ defaults:
   run:
     shell: bash
 
+concurrency:
+  group: cicd-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
     build-and-test:
         name: Build and Test
@@ -94,10 +98,6 @@ jobs:
       needs: docker-build
       if: github.event_name == 'push' && github.ref == 'refs/heads/main'
       runs-on: ubuntu-latest
-
-      concurrency:
-        group: staging-deployment
-        cancel-in-progress: false
 
       environment:
         name: staging
@@ -189,3 +189,145 @@ jobs:
 
             echo "Timed out waiting for staging deployment."
             exit 1
+
+    validate-staging:
+      name: Validate Staging Deployment
+      needs: deploy-staging
+      runs-on: ubuntu-latest
+
+      environment:
+        name: staging
+
+      env:
+            STAGING_URL: ${{ vars.STAGING_URL }}
+            EXPECTED_COMMIT_SHA: ${{ github.sha }}
+            EXPECTED_ENV: staging
+            EXPECTED_VERSION: "1.0.0"
+      steps:
+        - name: verify validation configuration
+          run: |
+            test -n "$STAGING_URL"
+            test -n "$EXPECTED_COMMIT_SHA"
+            echo "Validating staging deployment at $STAGING_URL"
+        
+        - name: Verify application availability
+          run: |
+              curl --fail --silent --show-error \
+                --connect-timeout 10 \
+                --max-time 60 \
+                "$STAGING_URL/"
+
+              echo ""
+              echo "Application is accessible."
+
+        - name: Verify application health
+          run: |
+              RESPONSE=$(curl --fail --silent --show-error \
+                --connect-timeout 10 \
+                --max-time 60 \
+                "$STAGING_URL/health")
+
+              echo "Health response: $RESPONSE"
+
+              echo "$RESPONSE" | jq -e '.status == "healthy"'
+
+              echo "Application health check passed"
+          
+        - name: Verify deployment version
+          run: |
+              RESPONSE=$(curl --fail --silent --show-error \
+                --connect-timeout 10 \
+                --max-time 60 \
+                "$STAGING_URL/version")
+
+              echo "Deployment information: $RESPONSE"
+
+              echo "$RESPONSE" | jq -e \
+                --arg environment "$EXPECTED_ENV" \
+                --arg version "$EXPECTED_VERSION" \
+                --arg commit "$EXPECTED_COMMIT_SHA" \
+                '.environment == $environment and
+                 .version == $version and
+                 .commit == $commit'
+
+              echo "Deployment version validation passed."
+
+        - name: Verify product retrieval
+          run: |
+              RESPONSE=$(curl --fail --silent --show-error \
+                --max-time 60 \
+                "$STAGING_URL/products")
+
+              echo "Products response: $RESPONSE"
+
+              echo "$RESPONSE" | jq -e 'type == "array"'
+
+              echo "Product retrieval passed."
+
+        - name: Verify inventory operations
+          run: |
+                PRODUCT_ID=""
+
+                cleanup() {
+                  if [ -n "$PRODUCT_ID" ]; then
+                    curl --fail --silent --show-error \
+                      --max-time 30 \
+                      --request DELETE \
+                      "$STAGING_URL/products/$PRODUCT_ID" \
+                      --output /dev/null || true
+                  fi
+                }
+
+                trap cleanup EXIT
+
+                RESPONSE=$(curl --fail --silent --show-error \
+                  --max-time 60 \
+                  --request POST \
+                  --header "Content-Type: application/json" \
+                  --data '{
+                    "name": "Smoke Test Product",
+                    "description": "Automated staging validation",
+                    "price": 9.99,
+                    "quantity": 1
+                  }' \
+                  "$STAGING_URL/products")
+
+                PRODUCT_ID=$(echo "$RESPONSE" | jq -er '.id')
+
+                echo "Created product with ID: $PRODUCT_ID"
+
+                RESPONSE=$(curl --fail --silent --show-error \
+                  --max-time 60 \
+                  "$STAGING_URL/products/$PRODUCT_ID")
+
+                echo "$RESPONSE" | jq -e \
+                  --argjson id "$PRODUCT_ID" \
+                  '.id == $id and
+                   .name == "Smoke Test Product" and
+                   .price == 9.99 and
+                   .quantity == 1'
+
+                echo "Product retrieval validation passed."
+
+                STATUS=$(curl --fail --silent --show-error \
+                  --max-time 60 \
+                  --request DELETE \
+                  --output /dev/null \
+                  --write-out "%{http_code}" \
+                  "$STAGING_URL/products/$PRODUCT_ID")
+
+                test "$STATUS" = "204"
+
+                echo "Product deletion passed."
+
+                STATUS=$(curl --silent --show-error \
+                  --max-time 60 \
+                  --output /dev/null \
+                  --write-out "%{http_code}" \
+                  "$STAGING_URL/products/$PRODUCT_ID")
+
+                test "$STATUS" = "404"
+
+                PRODUCT_ID=""
+
+                echo "All inventory operations passed."
