@@ -1,0 +1,5 @@
+a203e194839f   inventory-nginx                 Up 2 minutes
+581fdd26e574   inventory-blue                  Up 14 minutes
+6c1471de05fe   inventory-green                 Up 14 minutes
+483c9201a672   blue-green-deployment-green-1   Up 28 hours
+1ae2dde7fbe7   blue-green-deployment-blue-1    Up 28 hours
