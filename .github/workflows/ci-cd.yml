@@ -52,6 +52,7 @@ jobs:
 
         outputs:
           image_digest: ${{ steps.image-digest.outputs.digest }}
+          arm64_digest: ${{ steps.image-digest.outputs.arm64_digest }}
 
         permissions:
             contents: read
@@ -60,6 +61,9 @@ jobs:
         steps:
             - name: Checkout repository
               uses: actions/checkout@v4
+
+            - name: Set up QEMU
+              uses: docker/setup-qemu-action@v3
 
             - name: Set up Docker Buildx
               uses: docker/setup-buildx-action@v3
@@ -77,21 +81,29 @@ jobs:
               uses: docker/build-push-action@v6
               with:
                 context: .
-                platforms: linux/amd64
+                platforms: linux/amd64, linux/arm64
                 push: ${{github.event_name == 'push' && github.ref == 'refs/heads/main'}}
                 tags: ghcr.io/blueshirt03/cicd-final-project:${{ github.sha }}
 
-            - name: Extract AMD64 manifest digest
+            - name: Extract architecture-specific manifest digests
               id: image-digest
               if: github.event_name == 'push' && github.ref == 'refs/heads/main'
               run: |
                 IMAGE="ghcr.io/blueshirt03/cicd-final-project:${{ github.sha }}"
 
-                DIGEST=$(docker buildx imagetools inspect "$IMAGE" --raw | \
+                MANIFEST=$(docker buildx imagetools inspect "$IMAGE" --raw)
+
+                AMD64_DIGEST=$(echo "$MANIFEST" | \
                   jq -er '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest')
 
-                echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
-                echo "AMD64 manifest digest: $DIGEST"
+                ARM64_DIGEST=$(echo "$MANIFEST" | \
+                  jq -er '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "arm64") | .digest')
+
+                echo "digest=$AMD64_DIGEST" >> "$GITHUB_OUTPUT"
+                echo "arm64_digest=$ARM64_DIGEST" >> "$GITHUB_OUTPUT"
+
+                echo "AMD64 manifest digest: $AMD64_DIGEST"
+                echo "ARM64 manifest digest: $ARM64_DIGEST"
 
     deploy-staging:
       name: Deploy to Staging
