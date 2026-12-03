@@ -405,7 +405,8 @@ jobs:
             ./scripts/get-active.sh
 
             echo "Production health:"
-            curl -fsS http://localhost:8080/health | jq
+            curl -fsS http://localhost:8080/health | 
+              jq -e '.status == "healthy"'
 
             echo "Production version:"
             curl -fsS http://localhost:8080/version |
