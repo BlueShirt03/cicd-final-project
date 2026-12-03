@@ -4,7 +4,7 @@ services:
   blue:
     image: ${BLUE_IMAGE}
     container_name: inventory-blue
-    platform: linux/amd64
+    platform: linux/arm64
     restart: unless-stopped
     environment:
       APP_ENV: production
@@ -18,7 +18,7 @@ services:
   green:
     image: ${GREEN_IMAGE}
     container_name: inventory-green
-    platform: linux/amd64
+    platform: linux/arm64
     restart: unless-stopped
     environment:
       APP_ENV: production

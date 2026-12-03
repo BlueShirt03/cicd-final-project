@@ -62,7 +62,7 @@ echo "Deployment image: $IMAGE_REF"
 echo "Commit SHA: $COMMIT_SHA"
 
 # Pull the new image
-docker pull --platform linux/amd64 "$IMAGE_REF"
+docker pull --platform linux/arm64 "$IMAGE_REF"
 
 # Update inactive environment variables
 TEMP_FILE=$(mktemp "$DEPLOY_DIR/.env.XXXXXX")
