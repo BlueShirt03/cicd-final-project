@@ -343,3 +343,71 @@ jobs:
                 PRODUCT_ID=""
 
                 echo "All inventory operations passed."
+
+    deploy-production:
+      name: Deploy to Production
+      needs: [docker-build, validate-staging]
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      runs-on: [self-hosted, Linux, ARM64, inventory-production]
+      environment: production
+      timeout-minutes: 15
+
+      permissions:
+        contents: read
+
+      env:
+        IMAGE_DIGEST: ${{ needs.docker-build.outputs.arm64_digest }}
+        COMMIT_SHA: ${{ github.sha }}
+
+      steps:
+        - name: Checkout repository
+          uses: actions/checkout@v4
+          with:
+            persist-credentials: false
+
+        - name: Make deployment scripts executable
+          run: chmod +x scripts/*.sh
+
+        - name: Determine target environment
+          id: target
+          run: |
+            ACTIVE_ENV=$(./scripts/get-active.sh)
+
+            case "$ACTIVE_ENV" in
+              blue) TARGET_ENV="green" ;;
+              green) TARGET_ENV="blue" ;;
+              *) exit 1 ;;
+            esac
+
+            echo "Active environment: $ACTIVE_ENV"
+            echo "Target environment: $TARGET_ENV"
+            echo "environment=$TARGET_ENV" >> "$GITHUB_OUTPUT"
+
+        - name: Deploy to inactive environment
+          run: |
+            ./scripts/deploy.sh "$IMAGE_DIGEST" "$COMMIT_SHA"
+
+        - name: Validate target environment
+          env:
+            TARGET_ENV: ${{ steps.target.outputs.environment }}
+          run: |
+            ./scripts/validate.sh "$TARGET_ENV" "$IMAGE_DIGEST" "$COMMIT_SHA"
+
+        - name: Switch production traffic
+          env:
+            TARGET_ENV: ${{ steps.target.outputs.environment }}
+          run: |
+            ./scripts/switch.sh "$TARGET_ENV"
+
+        - name: Verify production deployment
+          run: |
+            echo "Active production environment:"
+            ./scripts/get-active.sh
+
+            echo "Production health:"
+            curl -fsS http://localhost:8080/health | jq
+
+            echo "Production version:"
+            curl -fsS http://localhost:8080/version |
+              jq -e --arg commit "$COMMIT_SHA" \
+              '.environment == "production" and .commit == $commit'
