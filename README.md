@@ -1,2 +1,3 @@
-# cicd-final-project
-Automated CI/CD pipeline with staging validation, Blue/Green deployment, and production approval gates.
+CI/CD Final Project – Product Inventory API
+
+This project implements an automated CI/CD pipeline using GitHub Actions, Docker, Terraform, and Render. When code changes are merged into the main branch, the pipeline runs automated tests, builds a Docker image, and deploys the application to a staging environment provisioned through Terraform. Automated smoke tests verify application health, deployment metadata, and inventory operations. Once staging validation passes and manual approval is granted, the application is deployed to production using a Blue/Green deployment strategy with Docker Compose and Nginx. Deployment success was verified through automated validation checks, successful traffic switching, and emergency rollback testing. Additionally, a 60-second availability test recorded 458 successful requests and zero failed requests, demonstrating zero observed downtime during a controlled traffic switch.
