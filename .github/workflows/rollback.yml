@@ -1,0 +1,42 @@
+name: Production Rollback
+
+on:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: cicd-refs/heads/main
+    cancel-in-progress: false
+
+jobs:
+    rollback:
+        name: Rollback Production Deployment
+        if: github.ref == 'refs/heads/main'
+        runs-on: [self-hosted, Linux, ARM64, inventory-production]
+        timeout-minutes: 10
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+              with:
+                  persist-credentials: false
+            
+            - name: Make deployment scripts executable
+              run: chmod +x scripts/*.sh
+
+            - name: Execute production rollback
+              run: ./scripts/rollback.sh
+
+            - name: Verify production health
+              run: |
+                curl -fsS http://localhost:8080/health |
+                  jq -e '.status == "healthy"
+
+            - name: Display active environment
+              run: ./scripts/get-active.sh
+
+            - name: Display restored application version
+              run: |
+                curl -fsS http://localhost:8080/version | jq
