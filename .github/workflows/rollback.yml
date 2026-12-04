@@ -32,7 +32,7 @@ jobs:
             - name: Verify production health
               run: |
                 curl -fsS http://localhost:8080/health |
-                  jq -e '.status == "healthy"
+                  jq -e '.status == "healthy"'
 
             - name: Display active environment
               run: ./scripts/get-active.sh
